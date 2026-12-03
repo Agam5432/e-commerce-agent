@@ -21,7 +21,10 @@
     return p ? Look.art(p) : "";
   }
   function fmt(n) { n = Number(n) || 0; return (n % 1 ? money2 : money).format(n); }
-  function minPrice(p) { var n = Number(p.price); return isFinite(n) ? n : Math.min.apply(null, p.variants.map(function (v) { return Number(v.price); })); }
+  function minPrice(p) {
+    var available = p.variants.filter(function (v) { return v.inStock; }).map(function (v) { return Number(v.price); });
+    return available.length ? Math.min.apply(null, available) : Number(p.price);
+  }
   function firstSellable(p) { return p.variants.filter(function (v) { return v.inStock; })[0] || null; }
   function onlyDefault(p) { return p.variants.length === 1 && /^default title$/i.test(p.variants[0].title); }
 
@@ -47,14 +50,15 @@
   }
 
   function cardHtml(p) {
-    var v = firstSellable(p);
+    var price = minPrice(p);
+    var v = p.variants.find(function (variant) { return variant.inStock && Number(variant.price) === price; });
     var compare = v && Number(v.compareAtPrice) > Number(v.price) ? "<s>" + fmt(v.compareAtPrice) + "</s>" : "";
     var from = p.variants.length > 1 ? "From " : "";
     return '<article class="card"><button class="card-img" type="button" data-open="' + esc(p.id) + '" aria-label="View ' + esc(p.title) + '">' +
       pic(p, 500, true) +
       '</button><div class="card-body">' + (vend(p) ? '<span class="card-vendor">' + esc(vend(p)) + "</span>" : "") +
       '<button class="card-title" type="button" data-open="' + esc(p.id) + '">' + esc(p.title) + "</button>" +
-      '<div class="price">' + from + fmt(minPrice(p)) + compare + "</div>" +
+      '<div class="price">' + from + fmt(price) + compare + "</div>" +
       '<div class="card-foot"><button class="add" type="button" data-add="' + esc(p.id) + '"' + (v ? "" : " disabled") + ">" +
       (v ? (p.variants.length > 1 ? "Choose options" : "Add to cart") : "Sold out") + "</button></div></div></article>";
   }

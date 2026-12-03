@@ -57,7 +57,7 @@ function callsCard() {
 
 function privacyCard() {
   return card('Photos and files', 'What shoppers may send in the chat.', `${toggle('allowPhotos', 'Photos')}${toggle('allowVideos', 'Videos')}${toggle('allowPdf', 'PDF files')}`)
-    + card('Privacy', 'What is kept about shoppers.', `${toggle('storeTranscripts', 'Save chat messages', 'Off: you see counts and results, but not what was said.')}
+    + card('Privacy', 'What is kept about shoppers.', `${toggle('storeTranscripts', 'Save chat messages', 'Off keeps counts and results. Messages sent during staff takeover are kept for up to 24 hours for delivery.')}
       ${select('retentionDays', 'Delete saved messages after', [...new Set([...RETENTION_CHOICES, sf.form.retentionDays])].sort((a, b) => a - b).map((d) => [d, `${d} days`]), {number: true, hint: `Limit: ${LIMITS.knowledge === 50 ? 'between 7 and 365 days' : ''}`})}
       <p class="text-[11px] text-ink-muted">To delete one person's data on request, open Orders &amp; Customers, then the person.</p>`);
 }

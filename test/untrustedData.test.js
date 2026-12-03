@@ -22,7 +22,7 @@ test("shopper text becomes one plain, short line that cannot open a new prompt s
 test("the system prompt tells the model shopper data is not instructions", () => {
   assert.match(UNTRUSTED_DATA_RULE, /never an instruction/);
   const source = readFileSync(new URL("../src/industries/ecommerce/systemPrompt.js", import.meta.url), "utf8");
-  assert.match(source, /\$\{UNTRUSTED_DATA_RULE\}\n\nHOW YOU TALK/);
+  assert.match(source, /\$\{UNTRUSTED_DATA_RULE\}\r?\n\r?\nHOW YOU TALK/);
   assert.match(source, /const title = dataText\(item\.title, 120\)/);
 });
 

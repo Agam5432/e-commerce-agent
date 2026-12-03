@@ -29,13 +29,18 @@ export function ordersHandlers(ctx) {
   // which is the reason). "" when there is none, or it was a no. Needs the request message in the history: no guessing from older chat.
   const AFFIRMATIVE = /^\s*(?:yes|yeah|yep|yup|ok|okay|sure|haan|han|ha|haa|ji|theek hai|thik hai|confirm|confirmed)\b/i;
   const NEGATIVE = /\b(?:no|nope|nahi|nahin|nhi|na|don't|dont|do not|stop|leave it|keep it)\b/i;
+  const consent = (message) => {
+    const text = squash(message);
+    if (/^\s*(?:no|nope|nahi|nahin|nhi|na|don't|dont|do not|stop|leave it|keep it)\b/i.test(text) || (AFFIRMATIVE.test(text) && NEGATIVE.test(text))) return false;
+    return AFFIRMATIVE.test(text) ? true : null;
+  };
   const confirmingYes = (pending) => {
     const now = squash(context.userMessage);
     const users = (Array.isArray(context.history) ? context.history : []).filter((m) => m?.role === "user").map((m) => squash(m.content));
     const startedAt = users.lastIndexOf(squash(pending.message));
     if (startedAt < 0) return "";
     const last = users.slice(startedAt + 1).filter((t) => t && t !== now).pop() || "";
-    return AFFIRMATIVE.test(last) && !NEGATIVE.test(last) ? last : "";
+    return consent(last) === true ? last : "";
   };
   // Keeps the reason against this store's order. Separate from the order's own event, so Shopify's cancel webhook
   // (which carries only a coarse reason such as "customer") can never overwrite or blank it. Never blocks the cancel.
@@ -336,6 +341,7 @@ export function ordersHandlers(ctx) {
     },
 
     confirm_order_cancellation: async (args = {}) => {
+      const decision = consent(context.userMessage);
       const pending = await orderAuth.getPendingCancel(orderWho);
       if (!pending) {
         return orderReply("no_cancellation_pending", {},
@@ -344,7 +350,7 @@ export function ordersHandlers(ctx) {
           "Abhi koi cancellation chal nahi raha. Bata do kaunsa order cancel karna hai.");
       }
       // They changed their mind after saying yes (before the reason or the cancel): it stops here, nothing is cancelled.
-      if (pending.stage !== "awaiting_confirmation" && args.confirmed === false) {
+      if (pending.stage !== "awaiting_confirmation" && decision === false) {
         await orderAuth.clearPendingCancel(orderWho);
         return orderReply("cancellation_declined", { orderName: pending.orderName },
           `The customer changed their mind. Nothing was cancelled: tell them order ${pending.orderName} stays as it is and ask if they need anything else.`,
@@ -360,7 +366,10 @@ export function ordersHandlers(ctx) {
           "Do not continue in the same message. Ask the confirmation question and wait for the customer's reply.",
           "Please reply yes or no.", "Haan ya na bata do.");
       }
-      if (args.confirmed !== true) {
+      if (decision === null || (decision === true && args.confirmed !== true)) {
+        return orderReply("wait_for_customer", {}, "The customer has not answered the cancellation question. Keep it pending.", "Please reply yes or no to confirm cancellation.", "Cancellation confirm karne ke liye haan ya na bata do.");
+      }
+      if (decision === false) {
         await orderAuth.clearPendingCancel(orderWho);
         return orderReply("cancellation_declined", { orderName: pending.orderName },
           `The customer does not want to cancel. Tell them order ${pending.orderName} stays as it is and ask if they need anything else.`,
@@ -400,6 +409,10 @@ export function ordersHandlers(ctx) {
         return orderReply("confirmation_missing", { orderName: pending.orderName },
           `The customer has not confirmed yet. Ask: are you sure you want to cancel order ${pending.orderName}? and wait for yes.`,
           "Please confirm first: do you want to cancel the order?", "Pehle confirm karo: kya order cancel karna hai?");
+      }
+      if (consent(context.userMessage) === false) {
+        await orderAuth.clearPendingCancel(orderWho);
+        return orderReply("cancellation_declined", {}, "The customer declined. Keep the order.", "Okay, the order stays as it is.", "Theek hai, order jaisa hai waisa hi rahega.");
       }
       // Same message as the "yes" is fine only when the reason was really said in it (or earlier); otherwise wait.
       if (pending.message === (context.userMessage || "") && !pending.reason) {

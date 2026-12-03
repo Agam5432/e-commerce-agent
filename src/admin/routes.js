@@ -119,7 +119,7 @@ export function createAdminRouter({ auth = requireAdmin(), store = loadStore, re
   }));
 
   router.get("/conversations/:id", wrap(async (req, res) => {
-    const found = await api.getConversation(req.shop, req.params.id);
+    const found = await api.getConversation(req.shop, req.params.id, undefined, { before: req.query.before });
     if (!found) return res.status(404).json({ error: "Conversation not found." });
     res.json(found);
   }));

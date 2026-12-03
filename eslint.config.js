@@ -4,7 +4,7 @@ import js from "@eslint/js";
 import globals from "globals";
 
 export default [
-  { ignores: ["node_modules/**", "src/public/admin/vendor/**", "coverage/**", "shopify-app/**", "e2e-output/**", "scripts/e2e-support.mjs", "scripts/e2e-shopper.mjs", "scripts/live-llm-support.mjs"] }, // these run page code inside a browser
+  { ignores: ["node_modules/**", "src/public/admin/vendor/**", "coverage/**", "storefront/dist/**", "shopify-app/**", "e2e-output/**", "scripts/e2e-support.mjs", "scripts/e2e-shopper.mjs", "scripts/live-llm-support.mjs"] }, // these run page code inside a browser
   js.configs.recommended,
   {
     files: ["**/*.js", "**/*.mjs"],
@@ -15,6 +15,10 @@ export default [
       // stripping control characters from shopper input is deliberate
       "no-control-regex": "off",
     },
+  },
+  {
+    files: ["storefront/src/**/*.js"],
+    languageOptions: { globals: { ...globals.browser, Look: "readonly", TS: "readonly" } },
   },
   {
     files: ["src/public/**/*.js"],

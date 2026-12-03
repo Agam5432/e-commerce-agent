@@ -130,7 +130,7 @@ function fakeModels(d) {
   const one = (docs) => ({ findOne: (filter) => ({ lean: async () => byId(docs, filter) }) });
   return {
     Event: { aggregate: async (p) => new Aggregator(p).run(d.events), find: finder(d.events), countDocuments: async (filter) => new Query(filter).find(d.events).all().length },
-    Message: { find: finder(d.messages) },
+    Message: { find: finder(d.messages), distinct: async () => [] },
     Conversation: {
       find: finder(d.conversations),
       countDocuments: async (filter) => new Query(filter).find(d.conversations).all().length,

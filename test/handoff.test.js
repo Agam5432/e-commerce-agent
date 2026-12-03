@@ -89,11 +89,13 @@ test("while a person has the chat, the shopper's message is recorded for them an
   assert.equal(w.conversations[0].fileCount, 1);
 });
 
-test("with transcripts off the message is not stored, but the AI is still held back", async () => {
+test("with transcripts off staff receives the message for one day and the AI is held back", async () => {
   const w = world();
   await setHandoff(A, "c1", { active: true }, w.deps);
   assert.equal(await holdForTeam({ shop: A, clientId: CLIENT, text: "hello", settings: { logging: { storeTranscripts: false } } }, w.deps), true);
-  assert.equal(w.messages.length, 0);
+  assert.equal(w.messages.length, 1);
+  assert.equal(w.messages[0].text, "hello");
+  assert.equal(w.messages[0].expiresAt.getTime() - w.messages[0].at.getTime(), 86_400_000);
   assert.equal(w.conversations[0].messageCount, 5);
 });
 
@@ -131,6 +133,21 @@ test("the chat window gets only new team replies, and knows whether to keep aski
   const fresh = await staffMessagesSince({ shop: A, clientId: CLIENT, since: all.messages[0].at }, w.deps);
   assert.deepEqual(fresh.messages.map((m) => m.text), ["second"]);
   assert.deepEqual((await staffMessagesSince({ shop: B, clientId: CLIENT, since: "" }, w.deps)).messages, []);
+});
+
+test("staff message polling drains same-time replies across batches", async () => {
+  const w = world();
+  for (let i = 1; i <= 22; i++) {
+    w.messages.push({ _id: i.toString(16).padStart(24, "0"), shop: A, conversationId: "c1", role: "staff", at: new Date(NOW), text: String(i) });
+  }
+  w.conversations[0].flags.needsFollowUp = false;
+  const first = await staffMessagesSince({ shop: A, clientId: CLIENT }, w.deps);
+  assert.equal(first.messages.length, 20);
+  assert.equal(first.watch, true);
+  const last = first.messages.at(-1);
+  const second = await staffMessagesSince({ shop: A, clientId: CLIENT, since: last.at, sinceId: last.id }, w.deps);
+  assert.deepEqual(second.messages.map((m) => m.text), ["21", "22"]);
+  assert.equal(second.watch, false);
 });
 
 test("once handed back and nothing waits, the window can stop asking", async () => {

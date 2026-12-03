@@ -22,6 +22,7 @@ const skip = mongo.available ? false : "no mongod on this machine (set MONGOD_PA
 const MODELS = [Booking, AgentSettings, Conversation, SupportCall, SupportPresence, Complaint];
 
 // the shopper-side routes are rate limited per minute: the tests make far more calls than a shopper would
+process.env.SHOPIFY_CLIENT_SECRET = "test-shopify-client-secret";
 process.env.SUPPORT_RATE_LIMIT = "100000";
 process.env.SUPPORT_REQUEST_RATE_LIMIT = "100000";
 const { default: supportProxyRoutes } = await import("../src/routes/supportProxyRoutes.js");

@@ -23,6 +23,8 @@ import { createTranscriptWatchdog } from "./src/voice/transcriptWatchdog.js";
 import { isLikelyEcho } from "./src/voice/transcriptUtils.js";
 import { createTranscriptFilter } from "./src/voice/transcriptFilter.js";
 import { createSpeechActivity } from "./src/voice/speechActivity.js";
+import { holdForTeam } from "./src/services/handoff.js";
+import { getAgentSettings } from "./src/admin/settings.js";
 import { runAgent, sanitizeHistory, isFallbackAnswer } from "./src/agent/agent.js";
 import { prepareVoiceFiles } from "./src/voice/voiceFiles.js";
 import shopifyOAuthRoutes, {
@@ -409,6 +411,16 @@ wss.on("connection", (socket, request) => {
 
     voiceTurns += 1;
     try {
+      const held = await holdForTeam({
+        shop, clientId: voiceClientId, text: question, attachments: files,
+        settings: await getAgentSettings(shop),
+      });
+      if (controller.signal.aborted || closed || thisRun !== runId) return;
+      if (held) {
+        pendingText = "";
+        sendJson({ type: "handed_off", runId: thisRun });
+        return;
+      }
       const result = await runAgent(note ? `${question}\n\n${note}` : question, shop, history, "ecommerce", {
         signal: controller.signal,
         channel: "voice",

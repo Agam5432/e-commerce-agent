@@ -4,7 +4,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { webhookHandler, deliveryId, handleOrderEvent, handleRefund, markOrderCancelled, reconcileOrder } from "../src/routes/shopifyWebhookRoutes.js";
+import { webhookHandler, deliveryId, attributeShopifyOrder, handleOrderEvent, handleRefund, markOrderCancelled, reconcileOrder } from "../src/routes/shopifyWebhookRoutes.js";
+import { CHAT_REF_ATTRIBUTE } from "../src/services/shopifyOrderService.js";
 import { createWebhookQueue } from "../src/services/webhookQueue.js";
 
 process.env.SHOPIFY_CLIENT_SECRET = "test-secret-for-webhook-signatures";
@@ -25,6 +26,31 @@ function memoryQueue() {
   const seen = new Set(); const jobs = new Map();
   return { seen, jobs, register() {}, durable: () => true, async accept(job) { if (seen.has(job.id)) return "duplicate"; seen.add(job.id); jobs.set(job.id, job); return "queued"; }, async run() {} };
 }
+
+test("a retried order repairs its chat outcome after the event was recorded", async () => {
+  let recorded = false;
+  let outcomeRank = 0;
+  let attempts = 0;
+  const deps = {
+    Conversation: {
+      findOne: () => ({ sort: () => ({ lean: async () => ({ _id: "chat", outcomeRank }) }) }),
+      updateOne: async (_filter, update) => {
+        if (++attempts === 1) throw new Error("temporary write failure");
+        outcomeRank = update.$set.outcomeRank;
+      },
+    },
+    record: async () => {
+      if (recorded) return false;
+      recorded = true;
+      return true;
+    },
+    analytics: { outcomes: { order_placed: 5 } },
+  };
+  const order = { name: "#1001", note_attributes: [{ name: CHAT_REF_ATTRIBUTE, value: "test-chat-reference" }] };
+  await assert.rejects(attributeShopifyOrder(SHOP, order, deps), /temporary write failure/);
+  assert.deepEqual(await attributeShopifyOrder(SHOP, order, deps), { attributed: true, counted: false });
+  assert.equal(outcomeRank, 5);
+});
 
 test("orders/cancelled: a correctly signed delivery is accepted and queued under Shopify's delivery id; a repeat of it is answered 200 and not queued again", async () => {
   const queue = memoryQueue();

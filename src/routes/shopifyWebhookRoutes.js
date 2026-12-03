@@ -122,7 +122,7 @@ export async function attributeShopifyOrder(shop, order = {}, deps = {}) {
     await Events.updateOne({ shop, dedupeKey: `order:${order.name}` }, { $set: { "props.shopTotal": inStoreCurrency.shopTotal, "props.shopCurrency": inStoreCurrency.shopCurrency } });
   }
   const rank = analytics?.outcomes?.order_placed || 0;
-  if (created && !order.cancelled_at && rank > (conversation.outcomeRank || 0)) {
+  if (!order.cancelled_at && rank > (conversation.outcomeRank || 0)) {
     await Convo.updateOne({ _id: conversation._id, shop, outcomeRank: { $lt: rank } }, { $set: { outcome: "order_placed", outcomeRank: rank } });
   }
   return { attributed: true, counted: created };

@@ -399,7 +399,8 @@ export async function listConversations(shop, query = {}, { timezone = "UTC", no
   const text = String(query.q || "").trim().slice(0, 80);
   if (text) {
     const rx = { $regex: escapeRegex(text), $options: "i" };
-    filter.$and = [...(filter.$and || []), { $or: [{ firstMessage: rx }, { "contact.name": rx }, { "contact.email": rx }, { "contact.phone": rx }] }];
+    const matchingChats = await m.Message.distinct("conversationId", { shop, text: rx, expiresAt: { $gt: new Date(now) } });
+    filter.$and = [...(filter.$and || []), { $or: [{ firstMessage: rx }, { "contact.name": rx }, { "contact.email": rx }, { "contact.phone": rx }, { _id: { $in: matchingChats } }] }];
   }
   // ONE row per person: a shopper who came back on another day (a new chat each time) or used voice and text is still one
   // person, shown once with their latest chat. A card's own list and one person's list (query.person) stay chat by chat.
@@ -439,7 +440,7 @@ function checkedId(id) {
 }
 
 /** One conversation with its transcript and what happened in it. Null when it is not this store's. */
-export async function getConversation(shop, id, m = models) {
+export async function getConversation(shop, id, m = models, { before } = {}) {
   const asked = await m.Conversation.findOne({ _id: checkedId(id), shop }).lean();
   if (!asked) return null;
   // One thread per person: every chat this person has had (other days, voice and text) is read as one conversation, and the
@@ -451,18 +452,24 @@ export async function getConversation(shop, id, m = models) {
   const conversation = siblings[0];
   const ids = siblings.map((c) => c._id);
   const refs = [...new Set(siblings.map((c) => c.chatRef).filter(Boolean))];
-  // a long history shows its LATEST part: newest first from the database, read oldest first
   const order = siblings.length > 1 ? -1 : 1;
+  const messageFilter = { shop, conversationId: { $in: ids } };
+  if (before) {
+    const cursor = decodeCursor(before);
+    messageFilter.$or = [{ at: { $lt: cursor.t } }, { at: cursor.t, _id: { $lt: cursor.id } }];
+  }
   const [newest, events, bookings, calls] = await Promise.all([
-    m.Message.find({ shop, conversationId: { $in: ids } }).sort({ at: order }).limit(500).lean(),
+    m.Message.find(messageFilter).sort({ at: -1, _id: -1 }).limit(501).lean(),
     m.Event.find({ shop, conversationId: { $in: ids }, type: { $ne: "turn" } }).sort({ at: order }).limit(200).lean(),
     m.Booking ? m.Booking.find({ shop, conversationId: { $in: ids } }).sort({ startAt: 1 }).limit(20).lean() : [],
     m.SupportCall ? m.SupportCall.find({ shop, $or: [{ conversationId: { $in: ids } }, { chatRef: { $in: refs } }] }).sort({ requestedAt: -1 }).limit(20).lean() : [],
   ]);
-  const messages = order === -1 ? newest.reverse() : newest;
+  const messages = newest.slice(0, 500).reverse();
+  const nextMessageCursor = newest.length > 500 ? encodeCursor(messages[0].at, messages[0]._id) : null;
   if (order === -1) events.reverse();
   return {
     conversation: { ...conversationSummary(conversation), chatCount: siblings.length },
+    nextMessageCursor,
     messages: messages.map((x) => ({
       role: x.role, text: x.text, at: x.at, failed: Boolean(x.degraded),
       ...(x.attachments?.length ? { attachments: x.attachments.map((a) => ({ id: a.id, name: a.name, kind: a.kind, mime: a.mime, size: a.size })) } : {}),

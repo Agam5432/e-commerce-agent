@@ -61,6 +61,23 @@ test("the thread of that person is every chat in order, and the controls belong 
   assert.equal(out.conversation.chatCount, 2);
 });
 
+test("later messages are searchable and long transcripts page newest first", { skip }, async () => {
+  const row = await chat({}, ["first message"]);
+  const at = new Date(t + 2000);
+  await Message.insertMany(Array.from({ length: 501 }, (_, i) => ({
+    shop: SHOP, conversationId: row._id, role: "user", text: `later message ${i}`,
+    at, expiresAt: new Date(Date.now() + DAY),
+  })));
+  const search = await listConversations(SHOP, { ...wide, q: "later message 500" });
+  assert.equal(search.items[0].id, String(row._id));
+  const newest = await getConversation(SHOP, String(row._id));
+  assert.equal(newest.messages.length, 500);
+  assert.equal(newest.messages.at(-1).text, "later message 500");
+  const older = await getConversation(SHOP, String(row._id), undefined, { before: newest.nextMessageCursor });
+  assert.deepEqual(older.messages.map((message) => message.text), ["first message", "later message 0"]);
+  assert.equal(older.nextMessageCursor, null);
+});
+
 test("people are paged one row each, newest first, and a store never sees another store's people", { skip }, async () => {
   for (let i = 0; i < 5; i += 1) { await chat({ chatRef: `p${i}` }); await chat({ chatRef: `p${i}` }); }
   await Conversation.create({ shop: OTHER, chatRef: "p0", industry: "ecommerce", channel: "text", startedAt: new Date(), lastMessageAt: new Date(), messageCount: 1, firstMessage: "other store", expiresAt: new Date(Date.now() + DAY) });

@@ -19,7 +19,8 @@ await page.waitForTimeout(300);
 await page.fill(".ai-commerce-chat-input", "show me phones");
 await page.press(".ai-commerce-chat-input", "Enter");
 await page.waitForTimeout(400);
-check("while waiting, the input is locked", await page.isDisabled(".ai-commerce-chat-input"));
+check("while waiting, the input stays usable and the send button becomes Stop",
+  !(await page.isDisabled(".ai-commerce-chat-input")) && await page.getByRole("button", { name: "Stop", exact: true }).count() === 1);
 await page.waitForSelector(".ai-commerce-chat-retry", { timeout: 4000 });
 check("after the timeout the input is usable again", !(await page.isDisabled(".ai-commerce-chat-input")));
 check("the shopper is told it took too long", /taking longer than expected/i.test(await page.locator(".ai-commerce-chat-messages").innerText()));

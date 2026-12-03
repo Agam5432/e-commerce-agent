@@ -489,6 +489,8 @@ test("cancel flow: details + 'are you sure' -> yes -> reason -> cancelled (each 
   // The model must not chain the next step inside the same customer message.
   assert.equal((await s.make("cancel my order 1002").handlers.confirm_order_cancellation({ confirmed: true })).status, "wait_for_customer");
 
+  const unrelated = await s.make("Where is the parcel?").handlers.confirm_order_cancellation({ confirmed: true });
+  assert.equal(unrelated.status, "wait_for_customer");
   const yes = await s.make("yes").handlers.confirm_order_cancellation({ confirmed: true });
   assert.equal(yes.status, "reason_needed");
   assert.equal(s.cancelCalls.length, 0);
@@ -575,10 +577,10 @@ test("cancel flow: changing their mind after confirming (or saying no) stops it;
   const s = await verifiedGuest({ orders: [shopifyOrder({ name: "#1002" })] });
   await s.make("cancel 1002").handlers.request_order_cancellation({ orderNumber: "1002" });
   await s.make("yes").handlers.confirm_order_cancellation({ confirmed: true });
-  // they change their mind instead of giving a reason: the model has no cancel to run, and a bare "no" is not a reason
-  assert.equal((await s.make("no").handlers.cancel_order({ reason: "no" })).status, "reason_needed");
+  // they change their mind instead of giving a reason: a bare "no" closes the pending cancellation even if the model calls cancel_order
+  assert.equal((await s.make("no").handlers.cancel_order({ reason: "no" })).status, "cancellation_declined");
   assert.equal(s.cancelCalls.length, 0);
-  assert.equal((await s.make("no wait, keep it").handlers.confirm_order_cancellation({ confirmed: false })).status, "cancellation_declined");
+  assert.equal((await s.make("no wait, keep it").handlers.confirm_order_cancellation({ confirmed: false })).status, "no_cancellation_pending");
   assert.equal((await s.make("sorry").handlers.cancel_order({ reason: "sorry" })).status, "no_cancellation_pending");
   assert.equal((await s.make("ok cancel it").handlers.request_order_cancellation({ orderNumber: "1002" })).status, "confirmation_needed");
 });
@@ -685,12 +687,12 @@ test("Shopify not finishing or failing the cancel is reported honestly", async (
   const pend = await verifiedGuest({ cancelResult: { status: "processing" } });
   await pend.make("cancel").handlers.request_order_cancellation({ orderNumber: "1001" });
   await pend.make("yes").handlers.confirm_order_cancellation({ confirmed: true });
-  assert.equal((await pend.make("no need").handlers.cancel_order({ reason: "no need" })).status, "cancellation_processing");
+  assert.equal((await pend.make("ordered by mistake").handlers.cancel_order({ reason: "ordered by mistake" })).status, "cancellation_processing");
 
   const bad = await verifiedGuest({ cancelResult: { status: "failed", message: "boom" } });
   await bad.make("cancel").handlers.request_order_cancellation({ orderNumber: "1001" });
   await bad.make("yes").handlers.confirm_order_cancellation({ confirmed: true });
-  assert.equal((await bad.make("no need").handlers.cancel_order({ reason: "no need" })).status, "cancel_failed");
+  assert.equal((await bad.make("ordered by mistake").handlers.cancel_order({ reason: "ordered by mistake" })).status, "cancel_failed");
 });
 
 test("service: orderCancel mutation is sent unfulfilled-only with restock, reason note and customer notice", async () => {

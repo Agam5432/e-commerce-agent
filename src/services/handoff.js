@@ -44,8 +44,9 @@ export async function holdForTeam({ shop, clientId, text = "", attachments = [],
   const files = (Array.isArray(attachments) ? attachments : []).slice(0, 10);
   await d.Conversation.updateOne({ _id: chat._id, shop }, { $set: { lastMessageAt: at, expiresAt }, $inc: { messageCount: 1, fileCount: files.length } });
   const body = redactText(text);
-  if (keep && (body || files.length)) {
-    await d.Message.insertMany([{ shop, conversationId: chat._id, role: "user", text: body, at, degraded: false, expiresAt, ...(files.length ? { attachments: files } : {}) }]);
+  if (body || files.length) {
+    const deliveryExpiry = keep ? expiresAt : new Date(now + DAY_MS);
+    await d.Message.insertMany([{ shop, conversationId: chat._id, role: "user", text: body, at, degraded: false, expiresAt: deliveryExpiry, ...(files.length ? { attachments: files } : {}) }]);
   }
   return true;
 }
@@ -88,15 +89,19 @@ export async function sendStaffReply(shop, conversationId, { text, by = "" } = {
  * What the chat window asks every few seconds: the team's replies since it last looked, whether a person has
  * the chat, and whether it is worth asking again.
  */
-export async function staffMessagesSince({ shop, clientId, since }, deps = {}) {
+export async function staffMessagesSince({ shop, clientId, since, sinceId }, deps = {}) {
   const d = { ...defaultDeps, ...deps };
   const chat = await currentChat(shop, chatRefFor(shop, clientId), d);
   if (!chat) return { handedOff: false, watch: false, messages: [] };
   const after = since && !Number.isNaN(Date.parse(since)) ? new Date(since) : new Date(0);
-  const rows = await d.Message.find({ shop, conversationId: chat._id, role: "staff", at: { $gt: after } }).sort({ at: 1 }).limit(20).lean();
+  const later = { at: { $gt: after } };
+  const afterCursor = typeof sinceId === "string" && /^[a-f0-9]{24}$/i.test(sinceId)
+    ? { $or: [later, { at: after, _id: { $gt: sinceId } }] }
+    : later;
+  const rows = await d.Message.find({ shop, conversationId: chat._id, role: "staff", ...afterCursor }).sort({ at: 1, _id: 1 }).limit(21).lean();
   return {
     handedOff: Boolean(chat.handoff?.active),
-    watch: Boolean(chat.handoff?.active) || waiting(chat),
-    messages: rows.map((m) => ({ id: String(m._id), text: m.text, at: m.at.toISOString ? m.at.toISOString() : new Date(m.at).toISOString(), ...(m.call ? { call: { callId: m.call.callId, status: m.call.status, durationSec: m.call.durationSec, recording: Boolean(m.call.recording) } } : {}) })),
+    watch: rows.length > 20 || Boolean(chat.handoff?.active) || waiting(chat),
+    messages: rows.slice(0, 20).map((m) => ({ id: String(m._id), text: m.text, at: m.at.toISOString ? m.at.toISOString() : new Date(m.at).toISOString(), ...(m.call ? { call: { callId: m.call.callId, status: m.call.status, durationSec: m.call.durationSec, recording: Boolean(m.call.recording) } } : {}) })),
   };
 }

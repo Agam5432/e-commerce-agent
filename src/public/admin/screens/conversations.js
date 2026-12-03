@@ -29,21 +29,30 @@ const supportPill = (s) => (s && SUPPORT_PILL[s.status] ? pill(...SUPPORT_PILL[s
 /** the inbox on screen: what is listed, which chat is open */
 const ui = {filter: '', q: '', items: [], next: null, total: 0, selected: '', detail: null, loadingDetail: false, caseDraft: null, zoom: '', readId: ''};
 
+let listRequest = 0;
+let detailRequest = 0;
+let preserveTranscriptScroll = null;
 async function loadList({append = false} = {}) {
+  const request = ++listRequest;
   // a chip such as "Waiting on you" looks at every chat, whatever its date; "All" looks back a year
   const query = {...(ui.filter ? {} : wideRange()), limit: 25, filter: ui.filter || undefined, q: ui.q || undefined, cursor: append ? ui.next : undefined};
   const page = await getConversations(query);
-  ui.items = append ? [...ui.items, ...page.items] : page.items;
+  if (request !== listRequest) return false;
+  ui.items = append ? [...ui.items, ...page.items.filter((row) => !ui.items.some((item) => item.id === row.id))] : page.items;
   ui.next = page.nextCursor;
   if (page.total !== undefined) ui.total = page.total;
+  return true;
 }
 
 async function loadDetail(id) {
+  const request = ++detailRequest;
   ui.selected = id;
   ui.loadingDetail = true;
   ui.detail = null;
   try {
-    ui.detail = await getConversation(id);
+    const detail = await getConversation(id);
+    if (request !== detailRequest) return;
+    ui.detail = detail;
     ui.caseDraft = caseDraft(ui.detail.conversation.case);
     // a chat the owner chose to open is read: the row loses its bold dot and the sidebar number drops.
     // The chat that only opens by itself when the screen loads (the first row) stays unread.
@@ -53,7 +62,7 @@ async function loadDetail(id) {
       markChatRead(id).then(refreshCounts).then(async () => (await import('../app.js')).renderNav()).catch(() => {});
     }
   } finally {
-    ui.loadingDetail = false;
+    if (request === detailRequest) ui.loadingDetail = false;
   }
 }
 
@@ -79,7 +88,10 @@ screens.conversations = {
   html: () => page(),
   after() {
     const box = document.getElementById('chat-thread-messages');
-    if (box) box.scrollTop = box.scrollHeight;
+    if (box) box.scrollTop = preserveTranscriptScroll
+      ? box.scrollHeight - preserveTranscriptScroll.height + preserveTranscriptScroll.top
+      : box.scrollHeight;
+    preserveTranscriptScroll = null;
   },
 };
 
@@ -168,7 +180,7 @@ function thread() {
   const lines = transcriptLines(messages, {timezone: state.store.timezone});
   return `<div class="${span('thread', 5)} flex flex-col border-b lg:border-b-0 lg:border-r border-line-subtle">
     <div class="p-3 border-b border-line-subtle flex items-center justify-between bg-subtle/30"><div><div class="flex items-center gap-2"><span class="text-sm font-semibold">${esc(r.who)}</span>${r.kind ? pill(r.kind, r.kind === 'Signed in' ? 'success' : 'accent') : ''}${pill(r.state.label, TONE[r.state.tone] || 'neutral')}</div><div class="text-[11px] text-ink-muted">${esc([r.detail, r.channel, `${r.messages} messages`, c.chatCount > 1 ? `${c.chatCount} chats in one thread` : ''].filter(Boolean).join(' • '))}</div></div>${zoomBtn('thread')}</div>
-    <div class="flex-1 p-4 space-y-3 overflow-y-auto bg-canvas/40 max-h-[430px]" id="chat-thread-messages">${lines.length ? withDays(lines) : emptyState('No messages saved', c.clearedByCustomer ? 'The shopper cleared this chat.' : '', 'message-square')}</div>
+    <div class="flex-1 p-4 space-y-3 overflow-y-auto bg-canvas/40 max-h-[430px]" id="chat-thread-messages">${ui.detail.nextMessageCursor ? '<button type="button" data-action="older-chat-messages" class="px-2 py-1 text-xs border rounded-md">Load older messages</button>' : ''}${lines.length ? withDays(lines) : emptyState('No messages saved', c.clearedByCustomer ? 'The shopper cleared this chat.' : '', 'message-square')}</div>
     <div class="p-3 border-t border-line-subtle bg-surface space-y-2">
       <p class="text-[11px] text-ink-muted">${esc(box.hint)}</p>
       <form id="conv-reply-form" class="flex items-center gap-2" data-id="${esc(c.id)}">
@@ -237,17 +249,42 @@ actions['select-chat'] = async (el) => {
   await loadDetail(el.getAttribute('data-id')).catch((e) => toast('Could not open the chat', e instanceof ApiError ? e.message : '', 'danger'));
   await redraw();
 };
+async function reconcileSelection() {
+  if (ui.items.some((item) => item.id === ui.selected)) return;
+  if (ui.items.length) {
+    await loadDetail(ui.items[0].id).catch(() => {});
+  } else {
+    detailRequest += 1;
+    ui.selected = '';
+    ui.detail = null;
+    ui.loadingDetail = false;
+  }
+}
 actions['conv-tab'] = async (el) => {
   ui.filter = el.getAttribute('data-tab') || '';
-  await loadList();
-  const keep = ui.items.find((i) => i.id === ui.selected)?.id || ui.items[0]?.id;
-  if (keep) await loadDetail(keep).catch(() => {}); else ui.detail = null;
+  if (!await loadList()) return;
+  await reconcileSelection();
   await redraw();
 };
 actions['zoom-col'] = async (el) => {
   const col = el.getAttribute('data-col');
   ui.zoom = ui.zoom === col ? '' : col;
   await redraw();
+};
+actions['older-chat-messages'] = async (el) => {
+  const detail = ui.detail;
+  el.disabled = true;
+  try {
+    const page = await getConversation(detail.conversation.id, {before: detail.nextMessageCursor});
+    if (ui.detail !== detail) return;
+    const box = document.getElementById('chat-thread-messages');
+    if (box) preserveTranscriptScroll = {height: box.scrollHeight, top: box.scrollTop};
+    detail.messages = [...page.messages, ...detail.messages];
+    detail.nextMessageCursor = page.nextMessageCursor;
+    await redraw();
+  } finally {
+    el.disabled = false;
+  }
 };
 actions['more-chats'] = async () => {
   await loadList({append: true});
@@ -320,11 +357,16 @@ document.addEventListener('submit', async (e) => {
 document.addEventListener('input', debounce(async (e) => {
   if (!(e.target instanceof HTMLElement) || e.target.id !== 'conv-search-input') return;
   ui.q = e.target.value.trim();
-  await loadList().catch(() => {});
+  try {
+    if (!await loadList()) return;
+    await reconcileSelection();
+  } catch {
+    toast('Could not search chats', 'Try again.', 'danger');
+    return;
+  }
   await redraw();
   const el = document.getElementById('conv-search-input');
   el?.focus();
-  el?.setSelectionRange(el.value.length, el.value.length);
 }, 350));
 
 // a saved call, played through an authorised request: it has no public address

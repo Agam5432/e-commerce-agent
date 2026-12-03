@@ -259,13 +259,13 @@ router.post("/reset-chat", resetLimiter, async (req, res) => {
 router.post("/staff-messages", staffPollLimiter, async (req, res) => {
   try {
     res.set("Cache-Control", "no-store");
-    const { clientId, cart, since } = req.body ?? {};
+    const { clientId, cart, since, sinceId } = req.body ?? {};
     const verifiedCustomerId = verifiedCustomerGid(req.proxyCustomerId);
     const resolvedClientId = resolveClientId({ clientId, shop: req.verifiedShop, cartToken: cart?.token, customerId: verifiedCustomerId });
-    return res.json(await staffMessagesSince({ shop: req.verifiedShop, clientId: resolvedClientId, since: typeof since === "string" ? since : "" }));
+    return res.json(await staffMessagesSince({ shop: req.verifiedShop, clientId: resolvedClientId, since: typeof since === "string" ? since : "", sinceId }));
   } catch (error) {
     console.warn("staff-messages failed:", error.message);
-    return res.json({ handedOff: false, watch: false, messages: [] });
+    return res.status(503).json({ error: "Could not check staff replies. Please try again." });
   }
 });
 
@@ -395,9 +395,6 @@ router.post("/chat", chatLimiter, ...aiBudget, async (req, res) => {
       text: message.trim(),
       attachments: stored.map((f) => ({ id: String(f._id), name: f.name, kind: f.kind, mime: f.mime, size: f.size })),
       settings: await getAgentSettings(req.verifiedShop).catch(() => ({})),
-    }).catch((error) => {
-      console.warn("handoff check failed:", error.message);
-      return false;
     });
     if (held) {
       return res.json({ clientId: resolvedClientId, chatRef: chatRefFor(req.verifiedShop, resolvedClientId), answer: "", handedOff: true, products: [], actions: [], cart: null, checkout: null });

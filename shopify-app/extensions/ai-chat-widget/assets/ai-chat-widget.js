@@ -4249,6 +4249,14 @@
         return;
       }
 
+      if (data.type === "handed_off") {
+        exitThinkingMode();
+        showTeamStrip(true);
+        setStaffWatch(true);
+        saveChatState();
+        return;
+      }
+
       if (data.type === "answer" && typeof data.text === "string") {
         if (suppressVoiceAnswers && isStaleVoiceRun(data.runId)) {
           exitThinkingMode();
@@ -5068,6 +5076,7 @@
     // ---- A person from the store can join the chat. Their replies are picked up here. ----
     const STAFF_WATCH_MS = 24 * 60 * 60 * 1000;
     let staffSince = "";
+    let staffSinceId = "";
     let staffTimer = null;
     let staffPolling = false;
     let teamStrip = null;
@@ -5128,14 +5137,18 @@
         const response = await fetch("/apps/ai-agent/staff-messages", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ clientId, since: staffSince || undefined }),
+          body: JSON.stringify({ clientId, since: staffSince || undefined, sinceId: staffSinceId || undefined }),
         });
         const data = await response.json().catch(() => ({}));
         if (response.ok && data) {
           const fresh = Array.isArray(data.messages) ? data.messages : [];
           fresh.forEach((item) => {
-            if (!item || typeof item.text !== "string" || !item.text.trim()) return;
-            if (item.at && (!staffSince || item.at > staffSince)) staffSince = item.at;
+            if (!item) return;
+            if (item.at && (!staffSince || item.at >= staffSince)) {
+              staffSince = item.at;
+              staffSinceId = item.id || "";
+            }
+            if (typeof item.text !== "string" || !item.text.trim()) return;
             const teamBubble = addTeamMessage(item.text);
             if (item.call) root.dispatchEvent(new CustomEvent("ai-commerce:call-summary", { detail: { item, bubble: teamBubble } }));
             chatHistory.push({ role: "assistant", content: item.text });

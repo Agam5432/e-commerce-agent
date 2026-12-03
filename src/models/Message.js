@@ -42,7 +42,7 @@ const messageSchema = new mongoose.Schema(
   { versionKey: false }
 );
 
-messageSchema.index({ shop: 1, conversationId: 1, at: 1 });
+messageSchema.index({ shop: 1, conversationId: 1, at: 1, _id: 1 });
 messageSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export default mongoose.models.Message || mongoose.model("Message", messageSchema);

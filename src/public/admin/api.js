@@ -88,7 +88,7 @@ const id = encodeURIComponent;
 export const getMe = () => api.get("/me");
 export const getOverview = (range) => api.get("/overview", { ...range });
 export const getConversations = (query) => api.get("/conversations", query);
-export const getConversation = (cid) => api.get(`/conversations/${id(cid)}`);
+export const getConversation = (cid, query) => api.get(`/conversations/${id(cid)}`, query);
 export const getAttachment = (aid) => api.file(`/attachments/${id(aid)}`);
 export const setConversationStatus = (cid, status) => api.patch(`/conversations/${id(cid)}`, { status });
 export const setConversationNote = (cid, note) => api.patch(`/conversations/${id(cid)}`, { note });

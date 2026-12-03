@@ -316,8 +316,10 @@ test("app proxy: /suggestions is signed, returns the AI's chips, and /chat accep
 test("a chat message with a photo: the photo is described, the agent gets that, and the store team's transcript keeps the file", async () => {
   const { default: Attachment } = await import("../src/models/Attachment.js");
   const { default: CheckoutSession } = await import("../src/models/CheckoutSession.js");
+  const { default: Conversation } = await import("../src/models/Conversation.js");
   const { default: router } = await import("../src/routes/shopifyProxyRoutes.js");
   const originals = { exists: StoreIntegration.exists, findOne: StoreIntegration.findOne, summary: ecommerce.getCachedCatalogSummary, attFind: Attachment.find, csFind: CheckoutSession.findOne, fetch: globalThis.fetch, secret: process.env.SHOPIFY_CLIENT_SECRET };
+  const originalConversationFind = Conversation.findOne;
   process.env.SHOPIFY_CLIENT_SECRET = "proxy-test-secret";
   const clientId = "client-abcdefghijklmnop";
   const chatRef = chatRefFor("x.myshopify.com", clientId);
@@ -327,6 +329,7 @@ test("a chat message with a photo: the photo is described, the agent gets that, 
   StoreIntegration.findOne = () => ({ select: async () => null, lean: async () => null });
   ecommerce.getCachedCatalogSummary = () => ({ categories: [], currency: "USD", storeName: "Test Store" });
   CheckoutSession.findOne = () => ({ lean: async () => null });
+  Conversation.findOne = () => ({ sort: () => ({ lean: async () => null }) });
   Attachment.find = (filter) => { queries.push(filter); return { select: () => ({ lean: async () => [photo].filter((p) => filter.shop === p.shop && filter.chatRef === p.chatRef) }) }; };
   globalThis.fetch = async (url, init) => (String(url).startsWith("http://127.0.0.1") ? originals.fetch(url, init) : Promise.reject(new Error("Network disabled for this test")));
   const seen = [];
@@ -374,6 +377,7 @@ test("a chat message with a photo: the photo is described, the agent gets that, 
     ecommerce.getCachedCatalogSummary = originals.summary;
     Attachment.find = originals.attFind;
     CheckoutSession.findOne = originals.csFind;
+    Conversation.findOne = originalConversationFind;
     globalThis.fetch = originals.fetch;
     if (originals.secret === undefined) delete process.env.SHOPIFY_CLIENT_SECRET; else process.env.SHOPIFY_CLIENT_SECRET = originals.secret;
   }

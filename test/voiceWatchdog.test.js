@@ -55,7 +55,10 @@ test("rotate opens a fresh connection and plays the replayed speech into it firs
   m.sendAudio("live1");
   assert.equal(m.rotate(["r1", "r2", "r3"]), true);
   m.sendAudio("during");
-  await new Promise((r) => setTimeout(r, 20));
+  const deadline = Date.now() + 1000;
+  while (sessions[1]?.sent.length !== 4 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
   assert.equal(sessions.length, 2);
   assert.equal(sessions[0].closed, true);
   assert.deepEqual(sessions[1].sent, ["r1", "r2", "r3", "during"]);

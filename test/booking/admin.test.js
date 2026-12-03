@@ -45,7 +45,7 @@ function data() {
 function models(d) {
   const finder = (docs) => (filter = {}) => {
     let rows = new Query(filter).find(docs).all();
-    const c = { sort: () => c, limit: (n) => { rows = rows.slice(0, n); return c; }, lean: async () => rows };
+    const c = { sort: (spec) => { rows = new Query({}).find(rows).sort(spec).all(); return c; }, limit: (n) => { rows = rows.slice(0, n); return c; }, lean: async () => rows };
     return c;
   };
   const count = (docs) => async (f) => new Query(f).find(docs).all().length;
